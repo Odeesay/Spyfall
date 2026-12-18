@@ -62,19 +62,63 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         if (!_players.Remove(playerId, out var removed))
             return;
 
-        if (removed.IsHost && _players.Count > 0)
-            _players.Values.First().IsHost = true;
+        if (_players.Count == 0 || _players.Values.All(p => !p.IsConnected))
+        {
+            ResetAndDeactivateRoom();
+            return;
+        }
+
+        if (removed.IsHost)
+        {
+            var nextHost = _players.Values.FirstOrDefault(p => p.IsConnected)
+                           ?? _players.Values.First();
+            nextHost.IsHost = true;
+        }
 
         await NotifyStateChangedAsync();
     }
 
     public async Task SetConnectionStatusAsync(string playerId, bool isConnected)
     {
-        if (_players.TryGetValue(playerId, out var player))
+        if (!_players.TryGetValue(playerId, out var player))
+            return;
+
+        player.IsConnected = isConnected;
+
+        if (_players.Values.All(p => !p.IsConnected))
         {
-            player.IsConnected = isConnected;
-            await NotifyStateChangedAsync();
+            ResetAndDeactivateRoom();
+            return;
         }
+
+        await NotifyStateChangedAsync();
+    }
+
+    public async Task<RoomActionResult> EndRoundAsync(string hostId)
+    {
+        if (!IsHost(hostId))
+            return RoomActionResult.Fail("Only the host can end the round.");
+
+        if (_phase is not (GamePhase.Playing or GamePhase.Voting))
+            return RoomActionResult.Fail("There is no active round to end.");
+
+        await EndRoundAsync(RoundWinner.None, "The round was ended early by the host.");
+        return RoomActionResult.Ok();
+    }
+
+    private void ResetAndDeactivateRoom()
+    {
+        StopPhaseTimer();
+        _players.Clear();
+        _observers.Clear();
+        _assignments.Clear();
+        _currentLocation = null;
+        _activeVoting = null;
+        _lastRoundResult = null;
+        _pausedRemainingRoundTime = null;
+        _phase = GamePhase.Lobby;
+
+        this.DeactivateOnIdle();
     }
 
     public Task SubscribeAsync(IGameRoomObserver observer)
@@ -106,6 +150,9 @@ public class GameRoomGrain : Grain, IGameRoomGrain
     {
         if (!IsHost(hostId))
             return RoomActionResult.Fail("Only the host can start the round.");
+
+        if (_phase is GamePhase.Playing or GamePhase.Voting)
+            return RoomActionResult.Fail("A round is already in progress. End it first.");
 
         if (_players.Count < 3)
             return RoomActionResult.Fail("The game requires at least 3 players.");
