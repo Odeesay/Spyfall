@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Spyfall.Contracts/Spyfall.Contracts.csproj" />
+    <Project Path="src/Spyfall.Domain/Spyfall.Domain.csproj" />
+    <Project Path="src/Spyfall.Grains/Spyfall.Grains.csproj" />
+    <Project Path="src/Spyfall.Server/Spyfall.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Spyfall.Tests/Spyfall.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Spyfall.ConsoleClient/Spyfall.ConsoleClient.csproj" />
+  </Folder>
+</Solution>
