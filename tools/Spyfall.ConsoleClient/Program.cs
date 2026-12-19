@@ -21,6 +21,7 @@ if (string.IsNullOrWhiteSpace(playerName))
 
 var playerId = Guid.NewGuid().ToString("N")[..6];
 var renderLock = new object();
+PlayerViewDto? currentView = null;
 
 var hubUrl = $"{baseUrl.TrimEnd('/')}/hubs/spyfall";
 
@@ -37,6 +38,7 @@ connection.On<PlayerViewDto>("RoomStateUpdated", view =>
 {
     lock (renderLock)
     {
+        currentView = view;
         RenderView(view, playerId);
     }
 });
@@ -76,7 +78,10 @@ while (true)
         "vote" when arg.Equals("yes", StringComparison.OrdinalIgnoreCase) => await connection.InvokeAsync<RoomActionResult>("CastVote", true),
         "vote" when arg.Equals("no", StringComparison.OrdinalIgnoreCase) => await connection.InvokeAsync<RoomActionResult>("CastVote", false),
         "guess" when !string.IsNullOrEmpty(arg) => await connection.InvokeAsync<RoomActionResult>("SpyGuessLocation", arg),
+        "set" when !string.IsNullOrEmpty(arg) && currentView is not null =>
+    await connection.InvokeAsync<RoomActionResult>("UpdateSettings", ParseSettings(currentView.Settings, arg)),
         _ => null
+
     };
 
     if (result is null)
@@ -87,10 +92,31 @@ while (true)
 
 await connection.DisposeAsync();
 
+static RoomSettings ParseSettings(RoomSettings current, string args)
+{
+    var updated = current;
+    foreach (var token in args.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+    {
+        var kv = token.Split('=', 2);
+        if (kv.Length != 2 || !int.TryParse(kv[1], out var val)) continue;
+
+        updated = kv[0].ToLowerInvariant() switch
+        {
+            "time" or "round" => updated with { RoundDurationSeconds = val },
+            "vote" => updated with { VotingDurationSeconds = val },
+            "spies" or "spy" => updated with { SpyCount = val },
+            "max" => updated with { MaxPlayers = val },
+            "acc" => updated with { AccusationsPerPlayer = val },
+            _ => updated
+        };
+    }
+    return updated;
+}
 static void RenderView(PlayerViewDto view, string myId)
 {
     Console.Clear();
     Console.WriteLine($"=== SPYFALL | Room: {view.RoomCode} | Phase: {view.Phase} ===");
+    Console.WriteLine($"Settings: Round {view.Settings.RoundDurationSeconds}s | Vote {view.Settings.VotingDurationSeconds}s | Spies: {view.Settings.SpyCount} | Max: {view.Settings.MaxPlayers} | Accusations: {view.Settings.AccusationsPerPlayer}");
 
     if (view.PhaseEndsAtUtc.HasValue)
     {

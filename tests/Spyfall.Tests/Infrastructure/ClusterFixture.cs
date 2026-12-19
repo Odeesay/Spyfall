@@ -1,5 +1,7 @@
-﻿using Orleans.TestingHost;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Orleans.TestingHost;
 using Spyfall.Contracts.Grains;
+using Spyfall.Domain.Models;
 using Spyfall.Grains;
 using Xunit;
 
@@ -15,6 +17,7 @@ public sealed class ClusterFixture : IAsyncLifetime
 
         var builder = new TestClusterBuilder();
         builder.Options.InitialSilosCount = 1;
+        builder.AddSiloBuilderConfigurator<TestSiloConfigurator>();
 
         Cluster = builder.Build();
         await Cluster.DeployAsync();
@@ -30,5 +33,17 @@ public sealed class ClusterFixture : IAsyncLifetime
     {
         var code = roomCode ?? Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         return Cluster.GrainFactory.GetGrain<IGameRoomGrain>(code);
+    }
+
+    private sealed class TestSiloConfigurator : ISiloConfigurator
+    {
+        public void Configure(ISiloBuilder siloBuilder)
+        {
+            siloBuilder.Services.Configure<RoomSettingsLimits>(limits =>
+            {
+                limits.MinRoundDurationSeconds = 1;
+                limits.MinVotingDurationSeconds = 1;
+            });
+        }
     }
 }

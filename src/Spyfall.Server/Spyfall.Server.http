@@ -17,3 +17,7 @@ Accept: application/json
 ### Negotiate smoke test
 POST {{Spyfall_HostAddress}}/hubs/spyfall/negotiate?negotiateVersion=1
 Accept: application/json
+
+### default room settings and limits
+GET {{Spyfall_HostAddress}}/api/rooms/settings
+Accept: application/json

@@ -162,4 +162,36 @@ public class RoomLobbyTests
         var notifiedRoom = await observer.WaitForNotificationAsync();
         Assert.Equal(roomCode, notifiedRoom);
     }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_EnforcesMaxPlayersAndTwoSpiesStartRequirement()
+    {
+        var room = _fixture.CreateRoom();
+        await room.JoinAsync("p1", "Host");
+
+        // Host alone in the lobby sets 2 spies and a max limit of 5 players
+        var settings = new Spyfall.Contracts.Models.RoomSettings(
+            RoundDurationSeconds: 300,
+            VotingDurationSeconds: 20,
+            SpyCount: 2,
+            MaxPlayers: 5,
+            AccusationsPerPlayer: 2);
+
+        Assert.True((await room.UpdateSettingsAsync("p1", settings)).IsSuccess);
+
+        await room.JoinAsync("p2", "P2");
+        await room.JoinAsync("p3", "P3");
+        await room.JoinAsync("p4", "P4");
+
+        // With 4 players and 2 spies, starting must be blocked (requires at least 5)
+        var earlyStart = await room.StartRoundAsync("p1");
+        Assert.False(earlyStart.IsSuccess);
+
+        // 5th player joins successfully, 6th is rejected due to MaxPlayers = 5
+        Assert.True((await room.JoinAsync("p5", "P5")).IsSuccess);
+        Assert.False((await room.JoinAsync("p6", "P6")).IsSuccess);
+
+        // Now the round starts with 2 spies
+        Assert.True((await room.StartRoundAsync("p1")).IsSuccess);
+    }
 }

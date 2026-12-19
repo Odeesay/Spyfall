@@ -110,8 +110,8 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
    └──────(StartRound)─── [RoundOver] ◄──────────────────────────────┘
 </code></pre>
 <ul>
-<li class="has-line-data" data-line-start="32" data-line-end="33"><strong><code>Lobby</code></strong>: Players join, host can adjust <code>RoomSettings</code>. Minimum <strong>3 players</strong> required to start. The first player to join becomes the Host (<code>isHost: true</code>). If the host leaves, host privileges transfer automatically to the next connected player.</li>
-<li class="has-line-data" data-line-start="33" data-line-end="34"><strong><code>Playing</code></strong>: Main round countdown is active. Players ask each other questions in real life / voice chat. Each player can initiate an accusation <strong>once per round</strong> (<code>canAccuse: true</code>). The spy can guess the location at any time.</li>
+<li class="has-line-data" data-line-start="32" data-line-end="33"><strong><code>Lobby</code></strong>: Players join up to <code>settings.maxPlayers</code>. Host can adjust <code>RoomSettings</code> (<code>roundDurationSeconds</code>, <code>votingDurationSeconds</code>, <code>spyCount</code>, <code>maxPlayers</code>, <code>accusationsPerPlayer</code>). To start a round, civilians must strictly outnumber spies (<code>players.length &gt;= spyCount * 2 + 1</code> — so at least <strong>3 players</strong> for 1 spy, <strong>5 players</strong> for 2 spies, <strong>7 players</strong> for 3 spies). The first player to join becomes the Host (<code>isHost: true</code>). If the host leaves, host privileges transfer automatically to the next connected player.</li>
+<li class="has-line-data" data-line-start="33" data-line-end="34"><strong><code>Playing</code></strong>: Main round countdown is active. Players ask each other questions in real life / voice chat. Each player can initiate accusations up to <code>settings.accusationsPerPlayer</code> times per round (tracked automatically by the server via <code>canAccuse</code>). The spy can guess the location at any time.</li>
 <li class="has-line-data" data-line-start="34" data-line-end="38"><strong><code>Voting</code></strong>: Triggered when someone calls <code>AccusePlayer(suspectId)</code>. <strong>The main round timer is paused.</strong> The accuser’s vote is automatically counted as <code>true</code> (Guilty). All other players <em>except the suspect</em> must vote:
 <ul>
 <li class="has-line-data" data-line-start="35" data-line-end="36">A single <code>false</code> (Not Guilty) vote immediately cancels the vote and resumes <code>Playing</code> from the paused time.</li>
@@ -119,7 +119,7 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 <li class="has-line-data" data-line-start="37" data-line-end="38">If all required voters vote <code>true</code> (Guilty), the round ends (<code>RoundOver</code>).</li>
 </ul>
 </li>
-<li class="has-line-data" data-line-start="38" data-line-end="40"><strong><code>RoundOver</code></strong>: <code>lastRoundResult</code> is populated with the winner, reason, actual location, and spy IDs. Scores are updated (<code>+2</code> for a winning Spy, <code>+1</code> for winning Civilians, <code>+0</code> if ended early by Host). The host can call <code>StartRound</code> to play again in the same room.</li>
+<li class="has-line-data" data-line-start="38" data-line-end="40"><strong><code>RoundOver</code></strong>: <code>lastRoundResult</code> is populated with the winner, reason, actual location, and spy IDs. Scores are updated (<code>+2</code> for winning Spies, <code>+1</code> for winning Civilians, <code>+0</code> if ended early by Host). The host can adjust <code>RoomSettings</code> or call <code>StartRound</code> to play again in the same room.</li>
 </ul>
 <h3 class="code-line has-line-data" data-line-start="40" data-line-end="41"><a id="Timer_Synchronization_40"></a>Timer Synchronization</h3>
 <p class="has-line-data" data-line-start="41" data-line-end="42">The server <strong>does not</strong> emit timer ticks every second. Instead, it sends reference timestamps:</p>
@@ -127,12 +127,12 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 <li class="has-line-data" data-line-start="42" data-line-end="46"><strong>Active countdown (<code>Playing</code> or <code>Voting</code>):</strong> <code>phaseEndsAtUtc</code> is an ISO-8601 UTC string (e.g., <code>"2026-12-19T14:35:00.0000000+00:00"</code>). Compute remaining seconds locally via <code>setInterval</code>:<pre><code class="has-line-data language-ts" data-line-start="44" data-line-end="46"><span class="hljs-keyword">const</span> secondsLeft = <span class="hljs-title class_">Math</span>.<span class="hljs-title function_">max</span>(<span class="hljs-number">0</span>, <span class="hljs-title class_">Math</span>.<span class="hljs-title function_">ceil</span>((<span class="hljs-title class_">Date</span>.<span class="hljs-title function_">parse</span>(view.<span class="hljs-property">phaseEndsAtUtc</span>) - <span class="hljs-title class_">Date</span>.<span class="hljs-title function_">now</span>()) / <span class="hljs-number">1000</span>));
 </code></pre>
 </li>
-<li class="has-line-data" data-line-start="46" data-line-end="48"><strong>Paused round timer (during <code>Voting</code>):</strong> While <code>phase === "Voting"</code>, <code>phaseEndsAtUtc</code> represents the 30-second voting deadline, and <code>remainingRoundTimeMs</code> holds the frozen main round time in milliseconds (displayable as <em>“Round Paused — 05:42 left”</em>).</li>
+<li class="has-line-data" data-line-start="46" data-line-end="48"><strong>Paused round timer (during <code>Voting</code>):</strong> While <code>phase === "Voting"</code>, <code>phaseEndsAtUtc</code> represents the voting deadline (<code>settings.votingDurationSeconds</code>), and <code>remainingRoundTimeMs</code> holds the frozen main round time in milliseconds (displayable as <em>“Round Paused — 05:42 left”</em>).</li>
 </ul>
 <hr />
 <h2 class="code-line has-line-data" data-line-start="50" data-line-end="51"><a id="2_REST_API_Endpoints_50"></a>2. REST API Endpoints</h2>
 <ul>
-<li class="has-line-data" data-line-start="52" data-line-end="53"><strong>Default Local Base URL:</strong> <code>http://localhost:&lt;PORT&gt;</code> (check console output when running <code>Spyfall.Server</code>).</li>
+<li class="has-line-data" data-line-start="52" data-line-end="53"><strong>Default Local Base URL:</strong> <code>http://localhost:&lt;PORT&gt;</code> (<code>http://localhost:5000</code> in Docker, or check console output when running <code>Spyfall.Server</code> directly).</li>
 <li class="has-line-data" data-line-start="53" data-line-end="54"><strong>Content-Type:</strong> <code>application/json</code> (all properties use <code>camelCase</code>; all enums are serialized as strings).</li>
 <li class="has-line-data" data-line-start="54" data-line-end="56"><strong>CORS:</strong> Enabled with credentials support for local frontend development servers (Vite, Next.js, CRA, etc.).</li>
 </ul>
@@ -153,10 +153,36 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 <span class="hljs-punctuation">}</span>
 </code></pre>
 <hr />
-<h3 class="code-line has-line-data" data-line-start="81" data-line-end="82"><a id="GET_apilocations_81"></a><code>GET /api/locations</code></h3>
-<p class="has-line-data" data-line-start="82" data-line-end="83">Returns the full catalog of locations and the possible civilian roles within each location. Useful for rendering a reference sheet / location checklist grid in the UI.</p>
+<h3 class="code-line has-line-data" data-line-start="81" data-line-end="82"><a id="GET_apiroomssettings_81"></a><code>GET /api/rooms/settings</code></h3>
+<p class="has-line-data" data-line-start="82" data-line-end="83">Returns the default room configuration and validation boundaries (min/max limits) so the frontend can configure lobby sliders/inputs dynamically without hardcoding constraints.</p>
 <p class="has-line-data" data-line-start="84" data-line-end="85"><strong>Response <code>200 OK</code>:</strong></p>
-<pre><code class="has-line-data language-json" data-line-start="86" data-line-end="111"><span class="hljs-punctuation">[</span>
+<pre><code class="has-line-data language-json" data-line-start="86" data-line-end="108"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">"defaults"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">"roundDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">480</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"votingDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">30</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"spyCount"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxPlayers"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"accusationsPerPlayer"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span>
+  <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">"limits"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">"minRoundDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">60</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxRoundDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1200</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"minVotingDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxVotingDurationSeconds"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">120</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"minSpyCount"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxSpyCount"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"minPlayers"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxPlayers"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">12</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"minAccusationsPerPlayer"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">"maxAccusationsPerPlayer"</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3</span>
+  <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+<hr />
+<h3 class="code-line has-line-data" data-line-start="111" data-line-end="112"><a id="GET_apilocations_111"></a><code>GET /api/locations</code></h3>
+<p class="has-line-data" data-line-start="112" data-line-end="113">Returns the full catalog of locations and the possible civilian roles within each location. Useful for rendering a reference sheet / location checklist grid in the UI.</p>
+<p class="has-line-data" data-line-start="114" data-line-end="115"><strong>Response <code>200 OK</code>:</strong></p>
+<pre><code class="has-line-data language-json" data-line-start="116" data-line-end="141"><span class="hljs-punctuation">[</span>
   <span class="hljs-punctuation">{</span>
     <span class="hljs-attr">"name"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"Submarine"</span><span class="hljs-punctuation">,</span>
     <span class="hljs-attr">"roles"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
@@ -182,12 +208,12 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 <span class="hljs-punctuation">]</span>
 </code></pre>
 <hr />
-<h2 class="code-line has-line-data" data-line-start="114" data-line-end="115"><a id="3_SignalR_Hub_Reference_114"></a>3. SignalR Hub Reference</h2>
+<h2 class="code-line has-line-data" data-line-start="144" data-line-end="145"><a id="3_SignalR_Hub_Reference_144"></a>3. SignalR Hub Reference</h2>
 <ul>
-<li class="has-line-data" data-line-start="116" data-line-end="117"><strong>Hub Endpoint:</strong> <code>/hubs/spyfall</code></li>
-<li class="has-line-data" data-line-start="117" data-line-end="119"><strong>Client Package:</strong> <code>@microsoft/signalr</code> (<code>npm install @microsoft/signalr</code>)</li>
+<li class="has-line-data" data-line-start="146" data-line-end="147"><strong>Hub Endpoint:</strong> <code>/hubs/spyfall</code></li>
+<li class="has-line-data" data-line-start="147" data-line-end="149"><strong>Client Package:</strong> <code>@microsoft/signalr</code> (<code>npm install @microsoft/signalr</code>)</li>
 </ul>
-<h3 class="code-line has-line-data" data-line-start="119" data-line-end="120"><a id="ServertoClient_Events_connectionon_119"></a>Server-to-Client Events (<code>connection.on</code>)</h3>
+<h3 class="code-line has-line-data" data-line-start="149" data-line-end="150"><a id="ServertoClient_Events_connectionon_149"></a>Server-to-Client Events (<code>connection.on</code>)</h3>
 <table class="table table-striped table-bordered">
 <thead>
 <tr>
@@ -205,64 +231,77 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 </tbody>
 </table>
 <hr />
-<h3 class="code-line has-line-data" data-line-start="127" data-line-end="128"><a id="ClienttoServer_Methods_connectioninvoke_127"></a>Client-to-Server Methods (<code>connection.invoke</code>)</h3>
-<p class="has-line-data" data-line-start="129" data-line-end="130">Most action methods return <code>RoomActionResult</code>:</p>
-<pre><code class="has-line-data language-json" data-line-start="131" data-line-end="136"><span class="hljs-punctuation">{</span>
+<h3 class="code-line has-line-data" data-line-start="157" data-line-end="158"><a id="ClienttoServer_Methods_connectioninvoke_157"></a>Client-to-Server Methods (<code>connection.invoke</code>)</h3>
+<p class="has-line-data" data-line-start="159" data-line-end="160">Most action methods return <code>RoomActionResult</code>:</p>
+<pre><code class="has-line-data language-json" data-line-start="161" data-line-end="166"><span class="hljs-punctuation">{</span>
   <span class="hljs-attr">"isSuccess"</span><span class="hljs-punctuation">:</span> <span class="hljs-literal"><span class="hljs-keyword">false</span></span><span class="hljs-punctuation">,</span>
-  <span class="hljs-attr">"errorMessage"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"The game requires at least 3 players."</span>
+  <span class="hljs-attr">"errorMessage"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"At least 5 players are required to start a round with 2 spies."</span>
 <span class="hljs-punctuation">}</span>
 </code></pre>
-<p class="has-line-data" data-line-start="136" data-line-end="137">Always check <code>result.isSuccess</code>. If <code>false</code>, display <code>result.errorMessage</code> to the user (e.g., toast notification).</p>
-<h4 class="code-line has-line-data" data-line-start="138" data-line-end="139"><a id="JoinRoomroomCode_string_playerId_string_playerName_string_PromiseRoomActionResult_138"></a><code>JoinRoom(roomCode: string, playerId: string, playerName: string): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="139" data-line-end="140">Joins a room or reconnects an existing player.</p>
+<p class="has-line-data" data-line-start="166" data-line-end="167">Always check <code>result.isSuccess</code>. If <code>false</code>, display <code>result.errorMessage</code> to the user (e.g., toast notification).</p>
+<h4 class="code-line has-line-data" data-line-start="168" data-line-end="169"><a id="JoinRoomroomCode_string_playerId_string_playerName_string_PromiseRoomActionResult_168"></a><code>JoinRoom(roomCode: string, playerId: string, playerName: string): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="169" data-line-end="170">Joins a room or reconnects an existing player.</p>
 <ul>
-<li class="has-line-data" data-line-start="140" data-line-end="141"><code>roomCode</code>: Case-insensitive room code (automatically trimmed and uppercased by server).</li>
-<li class="has-line-data" data-line-start="141" data-line-end="142"><code>playerId</code>: Persistent client-generated ID stored in <code>localStorage</code>.</li>
-<li class="has-line-data" data-line-start="142" data-line-end="143"><code>playerName</code>: Display name (must not be empty/whitespace).</li>
-<li class="has-line-data" data-line-start="143" data-line-end="145"><strong>Rules:</strong> New players can join only during <code>Lobby</code> or <code>RoundOver</code>. Existing players in that room can call <code>JoinRoom</code> during any phase to reconnect.</li>
+<li class="has-line-data" data-line-start="170" data-line-end="171"><code>roomCode</code>: Case-insensitive room code (automatically trimmed and uppercased by server).</li>
+<li class="has-line-data" data-line-start="171" data-line-end="172"><code>playerId</code>: Persistent client-generated ID stored in <code>localStorage</code>.</li>
+<li class="has-line-data" data-line-start="172" data-line-end="173"><code>playerName</code>: Display name (must not be empty/whitespace).</li>
+<li class="has-line-data" data-line-start="173" data-line-end="177"><strong>Rules:</strong>
+<ul>
+<li class="has-line-data" data-line-start="174" data-line-end="175">New players can join only during <code>Lobby</code> or <code>RoundOver</code>, and only if <code>players.length &lt; settings.maxPlayers</code>.</li>
+<li class="has-line-data" data-line-start="175" data-line-end="177">Existing players in that room can call <code>JoinRoom</code> during any phase to reconnect.</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="145" data-line-end="146"><a id="LeaveRoom_Promisevoid_145"></a><code>LeaveRoom(): Promise&lt;void&gt;</code></h4>
-<p class="has-line-data" data-line-start="146" data-line-end="147">Cleanly removes the current player from the room.</p>
-<ul>
-<li class="has-line-data" data-line-start="147" data-line-end="148">If the leaving player is the Host, host status transfers to another connected player.</li>
-<li class="has-line-data" data-line-start="148" data-line-end="150">If the last connected player leaves, the room is reset and deactivated.</li>
+</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="150" data-line-end="151"><a id="GetMyState_PromisePlayerViewDto_null_150"></a><code>GetMyState(): Promise&lt;PlayerViewDto | null&gt;</code></h4>
-<p class="has-line-data" data-line-start="151" data-line-end="152">Fetches the caller’s current <code>PlayerViewDto</code> on demand (returns <code>null</code> if the socket is not currently bound to a room). Useful when navigating between Lobby and Game routes in an SPA.</p>
-<h4 class="code-line has-line-data" data-line-start="153" data-line-end="154"><a id="UpdateSettingssettings_RoomSettings_PromiseRoomActionResult_153"></a><code>UpdateSettings(settings: RoomSettings): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="154" data-line-end="155">Updates room configuration.</p>
+<h4 class="code-line has-line-data" data-line-start="177" data-line-end="178"><a id="LeaveRoom_Promisevoid_177"></a><code>LeaveRoom(): Promise&lt;void&gt;</code></h4>
+<p class="has-line-data" data-line-start="178" data-line-end="179">Cleanly removes the current player from the room.</p>
 <ul>
-<li class="has-line-data" data-line-start="155" data-line-end="157"><strong>Permissions:</strong> Host only, during <code>Lobby</code> or <code>RoundOver</code>.</li>
+<li class="has-line-data" data-line-start="179" data-line-end="180">If the leaving player is the Host, host status transfers to another connected player.</li>
+<li class="has-line-data" data-line-start="180" data-line-end="182">If the last connected player leaves, the room is reset and deactivated.</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="157" data-line-end="158"><a id="StartRound_PromiseRoomActionResult_157"></a><code>StartRound(): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="158" data-line-end="159">Assigns location and roles, resets per-round accusation flags, and starts the main round timer (<code>Playing</code>).</p>
+<h4 class="code-line has-line-data" data-line-start="182" data-line-end="183"><a id="GetMyState_PromisePlayerViewDto_null_182"></a><code>GetMyState(): Promise&lt;PlayerViewDto | null&gt;</code></h4>
+<p class="has-line-data" data-line-start="183" data-line-end="184">Fetches the caller’s current <code>PlayerViewDto</code> on demand (returns <code>null</code> if the socket is not currently bound to a room). Useful when navigating between Lobby and Game routes in an SPA.</p>
+<h4 class="code-line has-line-data" data-line-start="185" data-line-end="186"><a id="UpdateSettingssettings_RoomSettings_PromiseRoomActionResult_185"></a><code>UpdateSettings(settings: RoomSettings): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="186" data-line-end="187">Updates room configuration and broadcasts the new settings to everyone in the room via <code>RoomStateUpdated</code>.</p>
 <ul>
-<li class="has-line-data" data-line-start="159" data-line-end="161"><strong>Permissions:</strong> Host only, during <code>Lobby</code> or <code>RoundOver</code>. Requires at least <strong>3 players</strong> and <code>spyCount &lt; players.length</code>.</li>
+<li class="has-line-data" data-line-start="187" data-line-end="188"><strong>Permissions:</strong> Host only, during <code>Lobby</code> or <code>RoundOver</code>.</li>
+<li class="has-line-data" data-line-start="188" data-line-end="193"><strong>Validation Rules:</strong>
+<ul>
+<li class="has-line-data" data-line-start="189" data-line-end="190">All values must stay within the min/max bounds returned by <code>GET /api/rooms/settings</code>.</li>
+<li class="has-line-data" data-line-start="190" data-line-end="191"><code>maxPlayers</code> cannot be set lower than the current number of players already in the room.</li>
+<li class="has-line-data" data-line-start="191" data-line-end="193"><code>maxPlayers</code> must be at least <code>spyCount * 2 + 1</code> (e.g., setting <code>spyCount: 2</code> requires <code>maxPlayers &gt;= 5</code>). <em>Note: the host CAN set <code>spyCount: 2</code> while alone in the lobby as long as <code>maxPlayers &gt;= 5</code>.</em></li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="161" data-line-end="162"><a id="EndRound_PromiseRoomActionResult_161"></a><code>EndRound(): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="162" data-line-end="163">Force-ends an active round early without awarding points (<code>winner: "None"</code>), revealing the location and spy.</p>
-<ul>
-<li class="has-line-data" data-line-start="163" data-line-end="165"><strong>Permissions:</strong> Host only, during <code>Playing</code> or <code>Voting</code>.</li>
+</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="165" data-line-end="166"><a id="AccusePlayersuspectId_string_PromiseRoomActionResult_165"></a><code>AccusePlayer(suspectId: string): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="166" data-line-end="167">Pauses the main round timer and initiates a vote (<code>Voting</code>) against <code>suspectId</code>.</p>
+<h4 class="code-line has-line-data" data-line-start="193" data-line-end="194"><a id="StartRound_PromiseRoomActionResult_193"></a><code>StartRound(): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="194" data-line-end="195">Assigns location and roles, resets per-round accusation counters, and starts the main round timer (<code>Playing</code>).</p>
 <ul>
-<li class="has-line-data" data-line-start="167" data-line-end="169"><strong>Permissions:</strong> Any player during <code>Playing</code> who has <code>canAccuse === true</code>. A player cannot accuse themselves and can only accuse once per round.</li>
+<li class="has-line-data" data-line-start="195" data-line-end="196"><strong>Permissions:</strong> Host only, during <code>Lobby</code> or <code>RoundOver</code>.</li>
+<li class="has-line-data" data-line-start="196" data-line-end="198"><strong>Validation Rules:</strong> Requires <code>players.length &gt;= settings.spyCount * 2 + 1</code> (minimum 3 players for 1 spy, 5 for 2 spies, 7 for 3 spies) so civilians always outnumber spies.</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="169" data-line-end="170"><a id="CastVoteisGuilty_boolean_PromiseRoomActionResult_169"></a><code>CastVote(isGuilty: boolean): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="170" data-line-end="171">Submits a vote during an active accusation (<code>true</code> = Guilty / convict suspect, <code>false</code> = Not Guilty / cancel vote and resume round).</p>
+<h4 class="code-line has-line-data" data-line-start="198" data-line-end="199"><a id="EndRound_PromiseRoomActionResult_198"></a><code>EndRound(): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="199" data-line-end="200">Force-ends an active round early without awarding points (<code>winner: "None"</code>), revealing the location and spy(ies).</p>
 <ul>
-<li class="has-line-data" data-line-start="171" data-line-end="173"><strong>Permissions:</strong> All players <strong>except <code>activeVoting.suspectId</code></strong> during <code>Voting</code>. (Note: <code>activeVoting.accuserId</code> has already voted <code>true</code> automatically).</li>
+<li class="has-line-data" data-line-start="200" data-line-end="202"><strong>Permissions:</strong> Host only, during <code>Playing</code> or <code>Voting</code>.</li>
 </ul>
-<h4 class="code-line has-line-data" data-line-start="173" data-line-end="174"><a id="SpyGuessLocationlocationName_string_PromiseRoomActionResult_173"></a><code>SpyGuessLocation(locationName: string): Promise&lt;RoomActionResult&gt;</code></h4>
-<p class="has-line-data" data-line-start="174" data-line-end="175">Allows the spy to reveal themselves and guess the current location (case-insensitive match against <code>possibleLocations</code>). Immediately transitions to <code>RoundOver</code>.</p>
+<h4 class="code-line has-line-data" data-line-start="202" data-line-end="203"><a id="AccusePlayersuspectId_string_PromiseRoomActionResult_202"></a><code>AccusePlayer(suspectId: string): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="203" data-line-end="204">Pauses the main round timer and initiates a vote (<code>Voting</code>) against <code>suspectId</code>.</p>
 <ul>
-<li class="has-line-data" data-line-start="175" data-line-end="177"><strong>Permissions:</strong> Spy only (<code>isSpy === true</code>), during <code>Playing</code> or <code>Voting</code>.</li>
+<li class="has-line-data" data-line-start="204" data-line-end="206"><strong>Permissions:</strong> Any player during <code>Playing</code> who has <code>canAccuse === true</code>. A player cannot accuse themselves and can accuse up to <code>settings.accusationsPerPlayer</code> times per round.</li>
+</ul>
+<h4 class="code-line has-line-data" data-line-start="206" data-line-end="207"><a id="CastVoteisGuilty_boolean_PromiseRoomActionResult_206"></a><code>CastVote(isGuilty: boolean): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="207" data-line-end="208">Submits a vote during an active accusation (<code>true</code> = Guilty / convict suspect, <code>false</code> = Not Guilty / cancel vote and resume round).</p>
+<ul>
+<li class="has-line-data" data-line-start="208" data-line-end="210"><strong>Permissions:</strong> All players <strong>except <code>activeVoting.suspectId</code></strong> during <code>Voting</code>. (Note: <code>activeVoting.accuserId</code> has already voted <code>true</code> automatically).</li>
+</ul>
+<h4 class="code-line has-line-data" data-line-start="210" data-line-end="211"><a id="SpyGuessLocationlocationName_string_PromiseRoomActionResult_210"></a><code>SpyGuessLocation(locationName: string): Promise&lt;RoomActionResult&gt;</code></h4>
+<p class="has-line-data" data-line-start="211" data-line-end="212">Allows a spy to reveal themselves and guess the current location (case-insensitive match against <code>possibleLocations</code>). Immediately transitions to <code>RoundOver</code>.</p>
+<ul>
+<li class="has-line-data" data-line-start="212" data-line-end="214"><strong>Permissions:</strong> Spy only (<code>isSpy === true</code>), during <code>Playing</code> or <code>Voting</code>.</li>
 </ul>
 <hr />
-<h2 class="code-line has-line-data" data-line-start="179" data-line-end="180"><a id="4_TypeScript_Definitions_spyfalltypests_179"></a>4. TypeScript Definitions (<code>spyfall.types.ts</code>)</h2>
-<p class="has-line-data" data-line-start="181" data-line-end="182">Copy these interfaces directly into your frontend project:</p>
-<pre><code class="has-line-data language-ts" data-line-start="184" data-line-end="261"><span class="hljs-keyword">export</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">GamePhase</span> =
+<h2 class="code-line has-line-data" data-line-start="216" data-line-end="217"><a id="4_TypeScript_Definitions_spyfalltypests_216"></a>4. TypeScript Definitions (<code>spyfall.types.ts</code>)</h2>
+<p class="has-line-data" data-line-start="218" data-line-end="219">Copy these interfaces directly into your frontend project:</p>
+<pre><code class="has-line-data language-ts" data-line-start="221" data-line-end="320"><span class="hljs-keyword">export</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">GamePhase</span> =
   | <span class="hljs-string">'Lobby'</span>
   | <span class="hljs-string">'Playing'</span>
   | <span class="hljs-string">'Voting'</span>
@@ -277,12 +316,34 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 }
 
 <span class="hljs-keyword">export</span> <span class="hljs-keyword">interface</span> <span class="hljs-title class_">RoomSettings</span> {
-  <span class="hljs-comment">/** Default: 480 (8 minutes) */</span>
+  <span class="hljs-comment">/** Default: 480 (8 minutes) | Range: 60..1200 */</span>
   <span class="hljs-attr">roundDurationSeconds</span>: <span class="hljs-built_in">number</span>;
-  <span class="hljs-comment">/** Default: 30 (30 seconds) */</span>
+  <span class="hljs-comment">/** Default: 30 (30 seconds) | Range: 10..120 */</span>
   <span class="hljs-attr">votingDurationSeconds</span>: <span class="hljs-built_in">number</span>;
-  <span class="hljs-comment">/** Default: 1 */</span>
+  <span class="hljs-comment">/** Default: 1 | Range: 1..3 */</span>
   <span class="hljs-attr">spyCount</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-comment">/** Default: 8 | Range: 3..12 (must be &gt;= current players and &gt;= spyCount * 2 + 1) */</span>
+  <span class="hljs-attr">maxPlayers</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-comment">/** Default: 1 | Range: 1..3 */</span>
+  <span class="hljs-attr">accusationsPerPlayer</span>: <span class="hljs-built_in">number</span>;
+}
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">interface</span> <span class="hljs-title class_">RoomSettingsLimits</span> {
+  <span class="hljs-attr">minRoundDurationSeconds</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">maxRoundDurationSeconds</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">minVotingDurationSeconds</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">maxVotingDurationSeconds</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">minSpyCount</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">maxSpyCount</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">minPlayers</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">maxPlayers</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">minAccusationsPerPlayer</span>: <span class="hljs-built_in">number</span>;
+  <span class="hljs-attr">maxAccusationsPerPlayer</span>: <span class="hljs-built_in">number</span>;
+}
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">interface</span> <span class="hljs-title class_">RoomSettingsMetadataDto</span> {
+  <span class="hljs-attr">defaults</span>: <span class="hljs-title class_">RoomSettings</span>;
+  <span class="hljs-attr">limits</span>: <span class="hljs-title class_">RoomSettingsLimits</span>;
 }
 
 <span class="hljs-keyword">export</span> <span class="hljs-keyword">interface</span> <span class="hljs-title class_">LocationInfoDto</span> {
@@ -330,7 +391,7 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
   <span class="hljs-attr">phaseEndsAtUtc</span>: <span class="hljs-built_in">string</span> | <span class="hljs-literal">null</span>;
   <span class="hljs-comment">/** Remaining main round duration in ms while paused during Voting; null otherwise */</span>
   <span class="hljs-attr">remainingRoundTimeMs</span>: <span class="hljs-built_in">number</span> | <span class="hljs-literal">null</span>;
-  <span class="hljs-comment">/** Whether THIS player can currently trigger AccusePlayer */</span>
+  <span class="hljs-comment">/** Whether THIS player still has remaining accusations available in this round */</span>
   <span class="hljs-attr">canAccuse</span>: <span class="hljs-built_in">boolean</span>;
   <span class="hljs-comment">/** Populated only when phase === 'Voting' */</span>
   <span class="hljs-attr">activeVoting</span>: <span class="hljs-title class_">VotingStateDto</span> | <span class="hljs-literal">null</span>;
@@ -340,40 +401,42 @@ Whenever any state change occurs in a room, the server pushes a <code>RoomStateU
 }
 </code></pre>
 <hr />
-<h2 class="code-line has-line-data" data-line-start="264" data-line-end="265"><a id="5_Recommended_UI_Screens_Edge_Cases_Checklist_264"></a>5. Recommended UI Screens &amp; Edge Cases Checklist</h2>
+<h2 class="code-line has-line-data" data-line-start="323" data-line-end="324"><a id="5_Recommended_UI_Screens_Edge_Cases_Checklist_323"></a>5. Recommended UI Screens &amp; Edge Cases Checklist</h2>
 <ol>
-<li class="has-line-data" data-line-start="266" data-line-end="269"><strong>Home / Join Screen:</strong>
-<ul>
-<li class="has-line-data" data-line-start="267" data-line-end="268">Input for <code>Player Name</code> (saved in <code>localStorage</code> for convenience).</li>
-<li class="has-line-data" data-line-start="268" data-line-end="269"><strong>“Create Room”</strong> button (<code>POST /api/rooms</code> → navigate to <code>/room/:code</code> → <code>joinRoom</code>) and <strong>“Join Room”</strong> input (<code>roomCode</code> → <code>joinRoom</code>).</li>
-</ul>
-</li>
-<li class="has-line-data" data-line-start="269" data-line-end="274"><strong>Lobby View (<code>phase === 'Lobby'</code>):</strong>
-<ul>
-<li class="has-line-data" data-line-start="270" data-line-end="271">Display shareable <code>roomCode</code> with a copy-to-clipboard button.</li>
-<li class="has-line-data" data-line-start="271" data-line-end="272">Player list showing <code>[HOST]</code> badge and <code>[OFFLINE]</code> indicator (<code>!isConnected</code>).</li>
-<li class="has-line-data" data-line-start="272" data-line-end="273">Settings form (enabled only if current player has <code>isHost === true</code>).</li>
-<li class="has-line-data" data-line-start="273" data-line-end="274"><strong>“Start Game”</strong> button for Host (disabled if <code>players.length &lt; 3</code>).</li>
-</ul>
-</li>
-<li class="has-line-data" data-line-start="274" data-line-end="281"><strong>Active Game View (<code>phase === 'Playing' | 'Voting'</code>):</strong>
-<ul>
-<li class="has-line-data" data-line-start="275" data-line-end="276">Countdown timer driven by <code>phaseEndsAtUtc</code>.</li>
-<li class="has-line-data" data-line-start="276" data-line-end="277"><strong>Role Card</strong> (include a “Hide / Tap to Reveal” toggle so players sitting in the same physical room don’t see each other’s screens!).</li>
-<li class="has-line-data" data-line-start="277" data-line-end="278"><strong>Accuse buttons</strong> next to other players (shown/enabled only when <code>view.canAccuse === true</code> and <code>phase === 'Playing'</code>).</li>
-<li class="has-line-data" data-line-start="278" data-line-end="279"><strong>Locations Reference Grid</strong> (<code>possibleLocations</code> — allow players to cross out locations locally in UI state; if <code>view.isSpy === true</code>, add a <strong>“Guess This Location”</strong> action with confirmation modal).</li>
-<li class="has-line-data" data-line-start="279" data-line-end="280"><strong>Voting Modal/Banner</strong> when <code>phase === 'Voting'</code>: show who accused whom, current vote tally (<code>votesFor / totalRequiredVotes</code>), 30s voting countdown, and <strong>Guilty / Not Guilty</strong> buttons (hide buttons if current player is <code>suspectId</code> or already has <code>hasVoted === true</code> in <code>players</code>).</li>
-<li class="has-line-data" data-line-start="280" data-line-end="281"><strong>“End Round”</strong> button in header/menu for Host.</li>
-</ul>
-</li>
-<li class="has-line-data" data-line-start="281" data-line-end="285"><strong>Round Summary View (<code>phase === 'RoundOver'</code>):</strong>
-<ul>
-<li class="has-line-data" data-line-start="282" data-line-end="283">Highlight <code>lastRoundResult.winner</code>, <code>reason</code>, <code>actualLocation</code>, and reveal who the spy was (<code>spyIds</code>).</li>
-<li class="has-line-data" data-line-start="283" data-line-end="284">Updated scoreboard (<code>players</code> sorted by <code>score</code> descending).</li>
-<li class="has-line-data" data-line-start="284" data-line-end="285"><strong>“Play Again”</strong> button for Host (<code>StartRound</code>) and <strong>“Leave Room”</strong> button for everyone.</li>
-</ul>
-</li>
+<li class="has-line-data" data-line-start="325" data-line-end="326"><strong>Home / Join Screen:</strong></li>
 </ol>
+<ul>
+<li class="has-line-data" data-line-start="326" data-line-end="327">Input for <code>Player Name</code> (saved in <code>localStorage</code> for convenience).</li>
+<li class="has-line-data" data-line-start="327" data-line-end="328"><strong>“Create Room”</strong> button (<code>POST /api/rooms</code> → navigate to <code>/room/:code</code> → <code>joinRoom</code>) and <strong>“Join Room”</strong> input (<code>roomCode</code> → <code>joinRoom</code>).</li>
+</ul>
+<ol start="2">
+<li class="has-line-data" data-line-start="328" data-line-end="329"><strong>Lobby View (<code>phase === 'Lobby'</code>):</strong></li>
+</ol>
+<ul>
+<li class="has-line-data" data-line-start="329" data-line-end="330">Display shareable <code>roomCode</code> with a copy-to-clipboard button and occupancy counter (<code>${players.length} / ${settings.maxPlayers}</code>).</li>
+<li class="has-line-data" data-line-start="330" data-line-end="331">Player list showing <code>[HOST]</code> badge and <code>[OFFLINE]</code> indicator (<code>!isConnected</code>).</li>
+<li class="has-line-data" data-line-start="331" data-line-end="332"><strong>Settings Form:</strong> Fetch bounds once from <code>GET /api/rooms/settings</code>. Enable inputs/sliders only if current player has <code>isHost === true</code>; for non-host players, display <code>view.settings</code> as read-only badges/text. Call <code>UpdateSettings(newSettings)</code> on save or debounced change.</li>
+<li class="has-line-data" data-line-start="332" data-line-end="333"><strong>“Start Game”</strong> button for Host (disable in UI if <code>players.length &lt; settings.spyCount * 2 + 1</code> and show a hint like <em>“Need at least 5 players for 2 spies”</em>).</li>
+</ul>
+<ol start="3">
+<li class="has-line-data" data-line-start="333" data-line-end="334"><strong>Active Game View (<code>phase === 'Playing' | 'Voting'</code>):</strong></li>
+</ol>
+<ul>
+<li class="has-line-data" data-line-start="334" data-line-end="335">Countdown timer driven by <code>phaseEndsAtUtc</code>.</li>
+<li class="has-line-data" data-line-start="335" data-line-end="336"><strong>Role Card</strong> (include a “Hide / Tap to Reveal” toggle so players sitting in the same physical room don’t see each other’s screens!).</li>
+<li class="has-line-data" data-line-start="336" data-line-end="337"><strong>Accuse buttons</strong> next to other players (shown/enabled only when <code>view.canAccuse === true</code> and <code>phase === 'Playing'</code>).</li>
+<li class="has-line-data" data-line-start="337" data-line-end="338"><strong>Locations Reference Grid</strong> (<code>possibleLocations</code> — allow players to cross out locations locally in UI state; if <code>view.isSpy === true</code>, add a <strong>“Guess This Location”</strong> action with confirmation modal).</li>
+<li class="has-line-data" data-line-start="338" data-line-end="339"><strong>Voting Modal/Banner</strong> when <code>phase === 'Voting'</code>: show who accused whom, current vote tally (<code>votesFor / totalRequiredVotes</code>), voting countdown (<code>settings.votingDurationSeconds</code>), and <strong>Guilty / Not Guilty</strong> buttons (hide buttons if current player is <code>suspectId</code> or already has <code>hasVoted === true</code> in <code>players</code>).</li>
+<li class="has-line-data" data-line-start="339" data-line-end="340"><strong>“End Round”</strong> button in header/menu for Host.</li>
+</ul>
+<ol start="4">
+<li class="has-line-data" data-line-start="340" data-line-end="341"><strong>Round Summary View (<code>phase === 'RoundOver'</code>):</strong></li>
+</ol>
+<ul>
+<li class="has-line-data" data-line-start="341" data-line-end="342">Highlight <code>lastRoundResult.winner</code>, <code>reason</code>, <code>actualLocation</code>, and reveal who the spy(ies) were (<code>spyIds</code>).</li>
+<li class="has-line-data" data-line-start="342" data-line-end="343">Updated scoreboard (<code>players</code> sorted by <code>score</code> descending).</li>
+<li class="has-line-data" data-line-start="343" data-line-end="344">Allow Host to tweak <code>RoomSettings</code> before the next round, <strong>“Play Again”</strong> button for Host (<code>StartRound</code>), and <strong>“Leave Room”</strong> button for everyone.</li>
+</ul>
 
 </body>
 </html>

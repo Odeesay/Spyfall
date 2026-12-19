@@ -1,4 +1,5 @@
-﻿using Orleans;
+﻿using Microsoft.Extensions.Options;
+using Orleans;
 using Spyfall.Contracts.Enums;
 using Spyfall.Contracts.Grains;
 using Spyfall.Contracts.Models;
@@ -13,6 +14,7 @@ namespace Spyfall.Grains;
 public class GameRoomGrain : Grain, IGameRoomGrain
 {
     private readonly RoleAssigner _roleAssigner = new();
+    private readonly RoomSettingsValidator _settingsValidator;
     private readonly Dictionary<string, PlayerState> _players = new();
     private readonly HashSet<IGameRoomObserver> _observers = new();
 
@@ -30,6 +32,10 @@ public class GameRoomGrain : Grain, IGameRoomGrain
     private DateTimeOffset? _phaseEndsAtUtc;
     private TimeSpan? _pausedRemainingRoundTime;
 
+    public GameRoomGrain(IOptions<RoomSettingsLimits> limits)
+    {
+        _settingsValidator = new RoomSettingsValidator(limits.Value);
+    }
     public async Task<RoomActionResult> JoinAsync(string playerId, string playerName)
     {
         if (string.IsNullOrWhiteSpace(playerName))
@@ -45,6 +51,9 @@ public class GameRoomGrain : Grain, IGameRoomGrain
 
         if (_phase != GamePhase.Lobby && _phase != GamePhase.RoundOver)
             return RoomActionResult.Fail("Cannot join during an active round.");
+
+        if (_players.Count >= _settings.MaxPlayers)
+            return RoomActionResult.Fail("The room is full.");
 
         _players[playerId] = new PlayerState
         {
@@ -117,6 +126,7 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         _lastRoundResult = null;
         _pausedRemainingRoundTime = null;
         _phase = GamePhase.Lobby;
+        _settings = new();
 
         this.DeactivateOnIdle();
     }
@@ -141,6 +151,20 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         if (_phase != GamePhase.Lobby && _phase != GamePhase.RoundOver)
             return RoomActionResult.Fail("Settings can only be modified in the lobby.");
 
+        if (settings is null)
+            return RoomActionResult.Fail("Settings cannot be null.");
+
+        var validationError = _settingsValidator.ValidateLobbySettings(
+            settings.RoundDurationSeconds,
+            settings.VotingDurationSeconds,
+            settings.SpyCount,
+            settings.MaxPlayers,
+            settings.AccusationsPerPlayer,
+            _players.Count);
+
+        if (validationError is not null)
+            return RoomActionResult.Fail(validationError);
+
         _settings = settings;
         await NotifyStateChangedAsync();
         return RoomActionResult.Ok();
@@ -154,11 +178,9 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         if (_phase is GamePhase.Playing or GamePhase.Voting)
             return RoomActionResult.Fail("A round is already in progress. End it first.");
 
-        if (_players.Count < 3)
-            return RoomActionResult.Fail("The game requires at least 3 players.");
-
-        if (_settings.SpyCount >= _players.Count)
-            return RoomActionResult.Fail("The number of spies must be less than the number of players.");
+        var startError = _settingsValidator.ValidateRoundStart(_players.Count, _settings.SpyCount);
+        if (startError is not null)
+            return RoomActionResult.Fail(startError);
 
         var (location, assignments) = _roleAssigner.AssignRoles(
             _players.Keys.ToList(),
@@ -172,7 +194,7 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         _pausedRemainingRoundTime = null;
 
         foreach (var player in _players.Values)
-            player.HasUsedAccusation = false;
+            player.AccusationsUsed = 0;
 
         _phase = GamePhase.Playing;
         StartPhaseTimer(TimeSpan.FromSeconds(_settings.RoundDurationSeconds));
@@ -192,15 +214,15 @@ public class GameRoomGrain : Grain, IGameRoomGrain
         if (accuserId == suspectId)
             return RoomActionResult.Fail("You cannot accuse yourself.");
 
-        if (accuser.HasUsedAccusation)
-            return RoomActionResult.Fail("You have already used your accusation in this round.");
+        if (accuser.AccusationsUsed >= _settings.AccusationsPerPlayer)
+            return RoomActionResult.Fail("You have already used all your accusations in this round.");
 
         var remaining = _phaseEndsAtUtc.HasValue
             ? _phaseEndsAtUtc.Value - DateTimeOffset.UtcNow
             : TimeSpan.Zero;
         _pausedRemainingRoundTime = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
 
-        accuser.HasUsedAccusation = true;
+        accuser.AccusationsUsed++;
         _activeVoting = new ActiveVoting(accuserId, suspectId, _players.Count);
         _phase = GamePhase.Voting;
 
@@ -290,7 +312,7 @@ public class GameRoomGrain : Grain, IGameRoomGrain
 
         var canAccuse = _phase == GamePhase.Playing
             && _players.TryGetValue(playerId, out var me)
-            && !me.HasUsedAccusation;
+            && me.AccusationsUsed < _settings.AccusationsPerPlayer;
 
         var view = new PlayerViewDto(
             RoomCode: this.GetPrimaryKeyString(),

@@ -11,6 +11,6 @@ namespace Spyfall.Grains.Models
         public bool IsHost { get; set; }
         public bool IsConnected { get; set; } = true;
         public int Score { get; set; }
-        public bool HasUsedAccusation { get; set; }
+        public int AccusationsUsed { get; set; }
     }
 }

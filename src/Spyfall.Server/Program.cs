@@ -1,7 +1,10 @@
-using System.Text.Json.Serialization;
+using Microsoft.Extensions.Options;
 using Spyfall.Domain.Data;
+using Spyfall.Domain.Models;
 using Spyfall.Server.Hubs;
 using Spyfall.Server.Services;
+using System.Text.Json.Serialization;
+using Spyfall.Contracts.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,6 +42,8 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddSingleton<ConnectionTracker>();
 builder.Services.AddSingleton<GameRoomObserverService>();
+builder.Services.Configure<RoomSettingsLimits>(
+    builder.Configuration.GetSection("RoomSettingsLimits"));
 
 var app = builder.Build();
 
@@ -58,6 +63,13 @@ app.MapPost("/api/rooms", () =>
 
     return Results.Ok(new { RoomCode = code });
 });
+
+app.MapGet("/api/rooms/settings", (IOptions<RoomSettingsLimits> limits) =>
+    Results.Ok(new
+    {
+        Defaults = new RoomSettings(),
+        Limits = limits.Value
+    }));
 
 
 app.MapGet("/api/locations", () => Results.Ok(DefaultLocations.All));

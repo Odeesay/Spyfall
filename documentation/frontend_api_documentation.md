@@ -30,13 +30,13 @@ SignalR assigns a new `ConnectionId` every time a page refreshes or a socket rec
    └──────(StartRound)─── [RoundOver] ◄──────────────────────────────┘
 ```
 
-- **`Lobby`**: Players join, host can adjust `RoomSettings`. Minimum **3 players** required to start. The first player to join becomes the Host (`isHost: true`). If the host leaves, host privileges transfer automatically to the next connected player.
-- **`Playing`**: Main round countdown is active. Players ask each other questions in real life / voice chat. Each player can initiate an accusation **once per round** (`canAccuse: true`). The spy can guess the location at any time.
+- **`Lobby`**: Players join up to `settings.maxPlayers`. Host can adjust `RoomSettings` (`roundDurationSeconds`, `votingDurationSeconds`, `spyCount`, `maxPlayers`, `accusationsPerPlayer`). To start a round, civilians must strictly outnumber spies (`players.length >= spyCount * 2 + 1` — so at least **3 players** for 1 spy, **5 players** for 2 spies, **7 players** for 3 spies). The first player to join becomes the Host (`isHost: true`). If the host leaves, host privileges transfer automatically to the next connected player.
+- **`Playing`**: Main round countdown is active. Players ask each other questions in real life / voice chat. Each player can initiate accusations up to `settings.accusationsPerPlayer` times per round (tracked automatically by the server via `canAccuse`). The spy can guess the location at any time.
 - **`Voting`**: Triggered when someone calls `AccusePlayer(suspectId)`. **The main round timer is paused.** The accuser's vote is automatically counted as `true` (Guilty). All other players *except the suspect* must vote:
   - A single `false` (Not Guilty) vote immediately cancels the vote and resumes `Playing` from the paused time.
   - If the voting timer expires without unanimity, the game resumes `Playing`.
   - If all required voters vote `true` (Guilty), the round ends (`RoundOver`).
-- **`RoundOver`**: `lastRoundResult` is populated with the winner, reason, actual location, and spy IDs. Scores are updated (`+2` for a winning Spy, `+1` for winning Civilians, `+0` if ended early by Host). The host can call `StartRound` to play again in the same room.
+- **`RoundOver`**: `lastRoundResult` is populated with the winner, reason, actual location, and spy IDs. Scores are updated (`+2` for winning Spies, `+1` for winning Civilians, `+0` if ended early by Host). The host can adjust `RoomSettings` or call `StartRound` to play again in the same room.
 
 ### Timer Synchronization
 The server **does not** emit timer ticks every second. Instead, it sends reference timestamps:
@@ -44,13 +44,13 @@ The server **does not** emit timer ticks every second. Instead, it sends referen
   ```ts
   const secondsLeft = Math.max(0, Math.ceil((Date.parse(view.phaseEndsAtUtc) - Date.now()) / 1000));
   ```
-- **Paused round timer (during `Voting`):** While `phase === "Voting"`, `phaseEndsAtUtc` represents the 30-second voting deadline, and `remainingRoundTimeMs` holds the frozen main round time in milliseconds (displayable as *"Round Paused — 05:42 left"*).
+- **Paused round timer (during `Voting`):** While `phase === "Voting"`, `phaseEndsAtUtc` represents the voting deadline (`settings.votingDurationSeconds`), and `remainingRoundTimeMs` holds the frozen main round time in milliseconds (displayable as *"Round Paused — 05:42 left"*).
 
 ---
 
 ## 2. REST API Endpoints
 
-- **Default Local Base URL:** `http://localhost:<PORT>` (check console output when running `Spyfall.Server`).
+- **Default Local Base URL:** `http://localhost:<PORT>` (`http://localhost:5000` in Docker, or check console output when running `Spyfall.Server` directly).
 - **Content-Type:** `application/json` (all properties use `camelCase`; all enums are serialized as strings).
 - **CORS:** Enabled with credentials support for local frontend development servers (Vite, Next.js, CRA, etc.).
 
@@ -74,6 +74,36 @@ Generates a random 4-character alphanumeric room code (excluding ambiguous chara
 ```json
 {
   "roomCode": "K7M2"
+}
+```
+
+---
+
+### `GET /api/rooms/settings`
+Returns the default room configuration and validation boundaries (min/max limits) so the frontend can configure lobby sliders/inputs dynamically without hardcoding constraints.
+
+**Response `200 OK`:**
+```json
+{
+  "defaults": {
+    "roundDurationSeconds": 480,
+    "votingDurationSeconds": 30,
+    "spyCount": 1,
+    "maxPlayers": 8,
+    "accusationsPerPlayer": 1
+  },
+  "limits": {
+    "minRoundDurationSeconds": 60,
+    "maxRoundDurationSeconds": 1200,
+    "minVotingDurationSeconds": 10,
+    "maxVotingDurationSeconds": 120,
+    "minSpyCount": 1,
+    "maxSpyCount": 3,
+    "minPlayers": 3,
+    "maxPlayers": 12,
+    "minAccusationsPerPlayer": 1,
+    "maxAccusationsPerPlayer": 3
+  }
 }
 ```
 
@@ -131,7 +161,7 @@ Most action methods return `RoomActionResult`:
 ```json
 {
   "isSuccess": false,
-  "errorMessage": "The game requires at least 3 players."
+  "errorMessage": "At least 5 players are required to start a round with 2 spies."
 }
 ```
 Always check `result.isSuccess`. If `false`, display `result.errorMessage` to the user (e.g., toast notification).
@@ -141,7 +171,9 @@ Joins a room or reconnects an existing player.
 - `roomCode`: Case-insensitive room code (automatically trimmed and uppercased by server).
 - `playerId`: Persistent client-generated ID stored in `localStorage`.
 - `playerName`: Display name (must not be empty/whitespace).
-- **Rules:** New players can join only during `Lobby` or `RoundOver`. Existing players in that room can call `JoinRoom` during any phase to reconnect.
+- **Rules:**
+  - New players can join only during `Lobby` or `RoundOver`, and only if `players.length < settings.maxPlayers`.
+  - Existing players in that room can call `JoinRoom` during any phase to reconnect.
 
 #### `LeaveRoom(): Promise<void>`
 Cleanly removes the current player from the room.
@@ -152,27 +184,32 @@ Cleanly removes the current player from the room.
 Fetches the caller's current `PlayerViewDto` on demand (returns `null` if the socket is not currently bound to a room). Useful when navigating between Lobby and Game routes in an SPA.
 
 #### `UpdateSettings(settings: RoomSettings): Promise<RoomActionResult>`
-Updates room configuration.
+Updates room configuration and broadcasts the new settings to everyone in the room via `RoomStateUpdated`.
 - **Permissions:** Host only, during `Lobby` or `RoundOver`.
+- **Validation Rules:**
+  - All values must stay within the min/max bounds returned by `GET /api/rooms/settings`.
+  - `maxPlayers` cannot be set lower than the current number of players already in the room.
+  - `maxPlayers` must be at least `spyCount * 2 + 1` (e.g., setting `spyCount: 2` requires `maxPlayers >= 5`). *Note: the host CAN set `spyCount: 2` while alone in the lobby as long as `maxPlayers >= 5`.*
 
 #### `StartRound(): Promise<RoomActionResult>`
-Assigns location and roles, resets per-round accusation flags, and starts the main round timer (`Playing`).
-- **Permissions:** Host only, during `Lobby` or `RoundOver`. Requires at least **3 players** and `spyCount < players.length`.
+Assigns location and roles, resets per-round accusation counters, and starts the main round timer (`Playing`).
+- **Permissions:** Host only, during `Lobby` or `RoundOver`.
+- **Validation Rules:** Requires `players.length >= settings.spyCount * 2 + 1` (minimum 3 players for 1 spy, 5 for 2 spies, 7 for 3 spies) so civilians always outnumber spies.
 
 #### `EndRound(): Promise<RoomActionResult>`
-Force-ends an active round early without awarding points (`winner: "None"`), revealing the location and spy.
+Force-ends an active round early without awarding points (`winner: "None"`), revealing the location and spy(ies).
 - **Permissions:** Host only, during `Playing` or `Voting`.
 
 #### `AccusePlayer(suspectId: string): Promise<RoomActionResult>`
 Pauses the main round timer and initiates a vote (`Voting`) against `suspectId`.
-- **Permissions:** Any player during `Playing` who has `canAccuse === true`. A player cannot accuse themselves and can only accuse once per round.
+- **Permissions:** Any player during `Playing` who has `canAccuse === true`. A player cannot accuse themselves and can accuse up to `settings.accusationsPerPlayer` times per round.
 
 #### `CastVote(isGuilty: boolean): Promise<RoomActionResult>`
 Submits a vote during an active accusation (`true` = Guilty / convict suspect, `false` = Not Guilty / cancel vote and resume round).
 - **Permissions:** All players **except `activeVoting.suspectId`** during `Voting`. (Note: `activeVoting.accuserId` has already voted `true` automatically).
 
 #### `SpyGuessLocation(locationName: string): Promise<RoomActionResult>`
-Allows the spy to reveal themselves and guess the current location (case-insensitive match against `possibleLocations`). Immediately transitions to `RoundOver`.
+Allows a spy to reveal themselves and guess the current location (case-insensitive match against `possibleLocations`). Immediately transitions to `RoundOver`.
 - **Permissions:** Spy only (`isSpy === true`), during `Playing` or `Voting`.
 
 ---
@@ -197,12 +234,34 @@ export interface RoomActionResult {
 }
 
 export interface RoomSettings {
-  /** Default: 480 (8 minutes) */
+  /** Default: 480 (8 minutes) | Range: 60..1200 */
   roundDurationSeconds: number;
-  /** Default: 30 (30 seconds) */
+  /** Default: 30 (30 seconds) | Range: 10..120 */
   votingDurationSeconds: number;
-  /** Default: 1 */
+  /** Default: 1 | Range: 1..3 */
   spyCount: number;
+  /** Default: 8 | Range: 3..12 (must be >= current players and >= spyCount * 2 + 1) */
+  maxPlayers: number;
+  /** Default: 1 | Range: 1..3 */
+  accusationsPerPlayer: number;
+}
+
+export interface RoomSettingsLimits {
+  minRoundDurationSeconds: number;
+  maxRoundDurationSeconds: number;
+  minVotingDurationSeconds: number;
+  maxVotingDurationSeconds: number;
+  minSpyCount: number;
+  maxSpyCount: number;
+  minPlayers: number;
+  maxPlayers: number;
+  minAccusationsPerPlayer: number;
+  maxAccusationsPerPlayer: number;
+}
+
+export interface RoomSettingsMetadataDto {
+  defaults: RoomSettings;
+  limits: RoomSettingsLimits;
 }
 
 export interface LocationInfoDto {
@@ -250,7 +309,7 @@ export interface PlayerViewDto {
   phaseEndsAtUtc: string | null;
   /** Remaining main round duration in ms while paused during Voting; null otherwise */
   remainingRoundTimeMs: number | null;
-  /** Whether THIS player can currently trigger AccusePlayer */
+  /** Whether THIS player still has remaining accusations available in this round */
   canAccuse: boolean;
   /** Populated only when phase === 'Voting' */
   activeVoting: VotingStateDto | null;
@@ -265,21 +324,21 @@ export interface PlayerViewDto {
 ## 5. Recommended UI Screens & Edge Cases Checklist
 
 1. **Home / Join Screen:**
-   - Input for `Player Name` (saved in `localStorage` for convenience).
-   - **"Create Room"** button (`POST /api/rooms` → navigate to `/room/:code` → `joinRoom`) and **"Join Room"** input (`roomCode` → `joinRoom`).
+  - Input for `Player Name` (saved in `localStorage` for convenience).
+  - **"Create Room"** button (`POST /api/rooms` → navigate to `/room/:code` → `joinRoom`) and **"Join Room"** input (`roomCode` → `joinRoom`).
 2. **Lobby View (`phase === 'Lobby'`):**
-   - Display shareable `roomCode` with a copy-to-clipboard button.
-   - Player list showing `[HOST]` badge and `[OFFLINE]` indicator (`!isConnected`).
-   - Settings form (enabled only if current player has `isHost === true`).
-   - **"Start Game"** button for Host (disabled if `players.length < 3`).
+  - Display shareable `roomCode` with a copy-to-clipboard button and occupancy counter (`${players.length} / ${settings.maxPlayers}`).
+  - Player list showing `[HOST]` badge and `[OFFLINE]` indicator (`!isConnected`).
+  - **Settings Form:** Fetch bounds once from `GET /api/rooms/settings`. Enable inputs/sliders only if current player has `isHost === true`; for non-host players, display `view.settings` as read-only badges/text. Call `UpdateSettings(newSettings)` on save or debounced change.
+  - **"Start Game"** button for Host (disable in UI if `players.length < settings.spyCount * 2 + 1` and show a hint like *"Need at least 5 players for 2 spies"*).
 3. **Active Game View (`phase === 'Playing' | 'Voting'`):**
-   - Countdown timer driven by `phaseEndsAtUtc`.
-   - **Role Card** (include a "Hide / Tap to Reveal" toggle so players sitting in the same physical room don't see each other's screens!).
-   - **Accuse buttons** next to other players (shown/enabled only when `view.canAccuse === true` and `phase === 'Playing'`).
-   - **Locations Reference Grid** (`possibleLocations` — allow players to cross out locations locally in UI state; if `view.isSpy === true`, add a **"Guess This Location"** action with confirmation modal).
-   - **Voting Modal/Banner** when `phase === 'Voting'`: show who accused whom, current vote tally (`votesFor / totalRequiredVotes`), 30s voting countdown, and **Guilty / Not Guilty** buttons (hide buttons if current player is `suspectId` or already has `hasVoted === true` in `players`).
-   - **"End Round"** button in header/menu for Host.
+  - Countdown timer driven by `phaseEndsAtUtc`.
+  - **Role Card** (include a "Hide / Tap to Reveal" toggle so players sitting in the same physical room don't see each other's screens!).
+  - **Accuse buttons** next to other players (shown/enabled only when `view.canAccuse === true` and `phase === 'Playing'`).
+  - **Locations Reference Grid** (`possibleLocations` — allow players to cross out locations locally in UI state; if `view.isSpy === true`, add a **"Guess This Location"** action with confirmation modal).
+  - **Voting Modal/Banner** when `phase === 'Voting'`: show who accused whom, current vote tally (`votesFor / totalRequiredVotes`), voting countdown (`settings.votingDurationSeconds`), and **Guilty / Not Guilty** buttons (hide buttons if current player is `suspectId` or already has `hasVoted === true` in `players`).
+  - **"End Round"** button in header/menu for Host.
 4. **Round Summary View (`phase === 'RoundOver'`):**
-   - Highlight `lastRoundResult.winner`, `reason`, `actualLocation`, and reveal who the spy was (`spyIds`).
-   - Updated scoreboard (`players` sorted by `score` descending).
-   - **"Play Again"** button for Host (`StartRound`) and **"Leave Room"** button for everyone.
+  - Highlight `lastRoundResult.winner`, `reason`, `actualLocation`, and reveal who the spy(ies) were (`spyIds`).
+  - Updated scoreboard (`players` sorted by `score` descending).
+  - Allow Host to tweak `RoomSettings` before the next round, **"Play Again"** button for Host (`StartRound`), and **"Leave Room"** button for everyone.
