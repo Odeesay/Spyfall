@@ -1,6 +1,19 @@
-@Spyfall.Server_HostAddress = http://localhost:5082
+@Spyfall_HostAddress = http://localhost:5000
 
-GET {{Spyfall.Server_HostAddress}}/weatherforecast/
+# @Spyfall_HostAddress = http://localhost:5214
+
+### Health Check
+GET {{Spyfall_HostAddress}}/api/health
 Accept: application/json
 
-###
+### All Locations and roles
+GET {{Spyfall_HostAddress}}/api/locations
+Accept: application/json
+
+### 4-char symbol code for room
+POST {{Spyfall_HostAddress}}/api/rooms
+Accept: application/json
+
+### Negotiate smoke test
+POST {{Spyfall_HostAddress}}/hubs/spyfall/negotiate?negotiateVersion=1
+Accept: application/json
