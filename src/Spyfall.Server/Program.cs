@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using Spyfall.Domain.Data;
 using Spyfall.Server.Hubs;
 using Spyfall.Server.Services;
 
@@ -8,11 +10,44 @@ builder.Host.UseOrleans(siloBuilder =>
     siloBuilder.UseLocalhostClustering();
 });
 
-builder.Services.AddSignalR();
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
+builder.Services.AddSignalR(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+})
+.AddJsonProtocol(options =>
+{
+    options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendPolicy", policy =>
+    {
+        policy
+            .SetIsOriginAllowed(_ => true) // later .WithOrigins("https://your-domain.com")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
 builder.Services.AddSingleton<ConnectionTracker>();
 builder.Services.AddSingleton<GameRoomObserverService>();
 
 var app = builder.Build();
+
+app.UseCors("FrontendPolicy");
+
+// REST
+
+app.MapGet("/api/health", () => Results.Ok(new { Status = "Healthy" }));
+
 
 app.MapPost("/api/rooms", () =>
 {
@@ -23,6 +58,10 @@ app.MapPost("/api/rooms", () =>
 
     return Results.Ok(new { RoomCode = code });
 });
+
+
+app.MapGet("/api/locations", () => Results.Ok(DefaultLocations.All));
+
 
 app.MapHub<SpyfallHub>("/hubs/spyfall");
 

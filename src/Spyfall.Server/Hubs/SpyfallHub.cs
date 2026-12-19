@@ -112,5 +112,14 @@ namespace Spyfall.Server.Hubs
 
             await base.OnDisconnectedAsync(exception);
         }
+
+        public async Task<PlayerViewDto?> GetMyState()
+        {
+            var conn = _connections.Get(Context.ConnectionId);
+            if (conn is null) return null;
+
+            var grain = _grainFactory.GetGrain<IGameRoomGrain>(conn.RoomCode);
+            return await grain.GetPlayerViewAsync(conn.PlayerId);
+        }
     }
 }
