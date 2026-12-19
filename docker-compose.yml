@@ -1,0 +1,12 @@
+services:
+  spyfall-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: spyfall-server
+    ports:
+      - "5000:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_HTTP_PORTS=8080
+    restart: unless-stopped

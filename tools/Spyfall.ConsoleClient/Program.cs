@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.SignalR.Client;
 using Spyfall.Contracts.Enums;
 using Spyfall.Contracts.Models;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 
 Console.Write("Server URL (Enter for http://localhost:5000): ");
 var baseUrl = Console.ReadLine()?.Trim();
@@ -20,8 +22,14 @@ if (string.IsNullOrWhiteSpace(playerName))
 var playerId = Guid.NewGuid().ToString("N")[..6];
 var renderLock = new object();
 
+var hubUrl = $"{baseUrl.TrimEnd('/')}/hubs/spyfall";
+
 var connection = new HubConnectionBuilder()
-    .WithUrl($"{baseUrl.TrimEnd('/')}/hubs/spyfall")
+    .WithUrl(hubUrl)
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    })
     .WithAutomaticReconnect()
     .Build();
 
@@ -33,9 +41,10 @@ connection.On<PlayerViewDto>("RoomStateUpdated", view =>
     }
 });
 
-Console.WriteLine("Connecting...");
+Console.WriteLine($"1/2 Connecting to {hubUrl}...");
 await connection.StartAsync();
 
+Console.WriteLine($"2/2 Connected! Joining room '{roomCode}'...");
 var joinResult = await connection.InvokeAsync<RoomActionResult>("JoinRoom", roomCode, playerId, playerName);
 if (!joinResult.IsSuccess)
 {
